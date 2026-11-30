@@ -44,7 +44,7 @@ Jeder Lauf schreibt den Digest als Markdown-Datei (`--output`, sonst `job-digest
 | `--exclude` | – | Begriffe, die Titel, Firma oder Beschreibung ausschließen |
 | `--include-temp-agencies` | aus | Zeitarbeit/Vermittler nicht ausschließen |
 | `--max-results` | `20` | Maximale Treffer pro Quelle |
-| `--sources` | alle vier | z. B. `--sources arbeitsagentur stepstone` |
+| `--sources` | `arbeitsagentur adzuna` | Gewünschte Quellen; optional zusätzlich `linkedin`, `indeed`, `stepstone` (brauchen API-Billing + Web-Search-Quota), z. B. `--sources arbeitsagentur stepstone` |
 | `--profile` | – | Profiltext für das Relevanz-Scoring |
 | `--library-id` | – | Document Library ID für den Upload |
 | `--output` | auto | Pfad der Markdown-Datei |

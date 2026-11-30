@@ -9,8 +9,11 @@ packages are needed:
         --remote-only --min-salary 60000 --library-id <id> --output digest.md
 
 Sources:
-- Bundesagentur für Arbeit Jobsuche API (official, full descriptions).
-- LinkedIn, Indeed and Stepstone through a web-search agent (no open APIs).
+- Bundesagentur für Arbeit Jobsuche API (official, full descriptions) and
+  Adzuna (aggregator, free credentials) are the defaults - both need no chat
+  model and work without API billing.
+- LinkedIn, Indeed and Stepstone are optional via --sources; they run through
+  a web-search agent (no open APIs) and need API billing + web-search quota.
 
 Results are deduplicated, filtered, scored against the profile, and rendered as
 a markdown digest written to --output and optionally uploaded to a Mistral
@@ -116,7 +119,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--exclude", nargs="*", default=[])
     parser.add_argument("--include-temp-agencies", action="store_true")
     parser.add_argument("--max-results", type=int, default=20)
-    parser.add_argument("--sources", nargs="+", default=list(WEB_BOARDS) + ["arbeitsagentur"])
+    parser.add_argument(
+        "--sources",
+        nargs="+",
+        default=["arbeitsagentur", "adzuna"],
+        choices=["arbeitsagentur", "adzuna"] + list(WEB_BOARDS),
+    )
     parser.add_argument("--profile", default="", help="Profiltext für das Relevanz-Scoring")
     parser.add_argument("--library-id", default=None, help="Mistral Document Library ID für den Upload")
     parser.add_argument("--output", default=None, help="Markdown-Ausgabedatei (Standard: job-digest-<ort>.md)")
