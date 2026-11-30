@@ -15,11 +15,26 @@ Ausführungen laufen, während dein lokaler Worker läuft – ideal für die On-
    bun install
    ```
 
-2. **API-Key hinterlegen**: Erstelle einen Key in der [Mistral Console](https://console.mistral.ai/api-keys/new) und trage ihn in die `.env` im Projektroot ein:
+2. **`.env` anlegen**: Die Datei ist gitignored und muss im Projektroot von Hand erstellt werden (fehlt sie, bricht der Worker mit `DEPLOYMENT_NAME is required` ab). Erstelle einen API-Key in der [Mistral Console](https://console.mistral.ai/api-keys/new) und trage ihn zusammen mit dem Rest ein:
 
    ```
+   DEPLOYMENT_NAME=deployment-job-listings-marc
+   WORKFLOWS_DEPLOYMENT_NAME=
+   WORKFLOWS_BASE_URL=
+   LOG_LEVEL=INFO
+   LOG_FORMAT=console
+   APP_NAME=job-listings
    MISTRAL_API_KEY=dein-key
+   MISTRAL_BASE_URL=https://api.mistral.ai
+   MISTRAL_SECRETS_ENABLED=true
+   TELEMETRY_ENABLED=true
+   TELEMETRY_ENDPOINT=https://api.mistral.ai/telemetry/v1/logs
+   TELEMETRY_SERVICE_NAME=job-listings
+   TELEMETRY_EXPORT_TIMEOUT_SECONDS=5.0
+   OTEL_METRICS_ENDPOINT=
    ```
+
+   `DEPLOYMENT_NAME` ist ein frei wählbarer, stabiler Name (hier: `deployment-job-listings-marc`) – nur ändern, wenn der Worker nicht läuft.
 
 3. **Mistral CLI anmelden** (einmalig, benötigt Browser):
 
