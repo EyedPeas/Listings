@@ -246,31 +246,23 @@ async def search_job_board(mistral: Mistral, source: str, options: Options) -> l
     return await extract_postings(mistral, answer, source)
 
 
-async def _chat_parse_with_backoff(mistral: Mistral, model, messages) -> JobPostingList | ScoringVerdicts:
-    """Retry a chat-parse call on the API's 429 rate limit with growing waits."""
-    max_attempts = 7
-    delay = 10.0
-    for attempt in range(max_attempts):
-        try:
-            return await mistral.chat.parse_async(
-                model="mistral-small-latest", messages=messages, response_format=model
-            )
-        except Exception as error:
-            raw = getattr(error, "raw_response", None)
-            rate_limited = (
-                getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
-            )
-            if not rate_limited or attempt == max_attempts - 1:
-                raise
-            wait = delay
-            headers = getattr(raw, "headers", None)
-            if headers is not None:
-                try:
-                    wait = max(wait, float(headers.get("retry-after", 0)))
-                except (TypeError, ValueError):
-                    pass
-            await asyncio.sleep(wait)
-            delay = min(delay * 2, 60.0)
+async def _chat_parse_with_retry(mistral: Mistral, model, messages) -> JobPostingList | ScoringVerdicts:
+    """Retry a rate-limited chat-parse call exactly once after a short pause."""
+    try:
+        return await mistral.chat.parse_async(
+            model="mistral-small-latest", messages=messages, response_format=model
+        )
+    except Exception as error:
+        raw = getattr(error, "raw_response", None)
+        rate_limited = (
+            getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
+        )
+        if not rate_limited:
+            raise
+        await asyncio.sleep(5)
+        return await mistral.chat.parse_async(
+            model="mistral-small-latest", messages=messages, response_format=model
+        )
 
 
 async def extract_postings(mistral: Mistral, text: str, source: str) -> list[JobPosting]:
@@ -286,7 +278,7 @@ async def extract_postings(mistral: Mistral, text: str, source: str) -> list[Job
             ),
         }
     ]
-    parsed = await _chat_parse_with_backoff(mistral, JobPostingList, messages)
+    parsed = await _chat_parse_with_retry(mistral, JobPostingList, messages)
     return [p.model_copy(update={"source": p.source or source}) for p in parsed.postings]
 
 
@@ -318,7 +310,7 @@ async def score_listings(mistral: Mistral, postings: list[JobPosting], options: 
                     ),
                 }
             ]
-            parsed = await _chat_parse_with_backoff(mistral, ScoringVerdicts, messages)
+            parsed = await _chat_parse_with_retry(mistral, ScoringVerdicts, messages)
         except Exception as error:
             print(f"Scoring übersprungen ({type(error).__name__}: {error})", file=sys.stderr)
             continue
