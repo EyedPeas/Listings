@@ -37,7 +37,7 @@ WEB_BOARDS: dict[str, str] = {
 ADZUNA_BASE_URL = "https://api.adzuna.com/v1/api/jobs/de/search"
 
 DEFAULT_KEYWORDS = ["Softwareentwickler", "Software Developer"]
-DEFAULT_SOURCES = ["arbeitsagentur", "linkedin", "indeed", "stepstone"]
+DEFAULT_SOURCES = ["arbeitsagentur", "adzuna"]
 
 CONTRACT_TYPE_TO_ARBEITSZEIT: dict[str, str] = {
     "vollzeit": "vz",
@@ -93,7 +93,7 @@ class JobSearchInput(BaseModel):
     exclude_temp_agencies: bool = True
     max_results_per_source: int = 20
     sources: list[str] = Field(
-        default_factory=lambda: list(DEFAULT_SOURCES) + ["adzuna"]
+        default_factory=lambda: list(DEFAULT_SOURCES)
     )
     library_id: str | None = None
 
@@ -121,32 +121,22 @@ class JobSearchResult(BaseModel):
     publish: PublishResult
 
 
-async def _chat_parse_with_backoff(model_class, request):
-    """Retry a chat-parse call on the API's 429 rate limit with growing waits."""
+async def _chat_parse_with_retry(model_class, request):
+    """Retry a rate-limited chat-parse call exactly once after a short pause."""
     with workflows.workflow.unsafe.imports_passed_through():
         import asyncio
 
-    max_attempts = 7
-    delay = 10.0
-    for attempt in range(max_attempts):
-        try:
-            return await chat_parse_to_model(model_class, request)
-        except Exception as error:
-            raw = getattr(error, "raw_response", None)
-            rate_limited = (
-                getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
-            )
-            if not rate_limited or attempt == max_attempts - 1:
-                raise
-            wait = delay
-            headers = getattr(raw, "headers", None)
-            if headers is not None:
-                try:
-                    wait = max(wait, float(headers.get("retry-after", 0)))
-                except (TypeError, ValueError):
-                    pass
-            await asyncio.sleep(wait)
-            delay = min(delay * 2, 60.0)
+    try:
+        return await chat_parse_to_model(model_class, request)
+    except Exception as error:
+        raw = getattr(error, "raw_response", None)
+        rate_limited = (
+            getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
+        )
+        if not rate_limited:
+            raise
+        await asyncio.sleep(5)
+        return await chat_parse_to_model(model_class, request)
 
 
 def _is_excluded(posting: JobPosting, excluded_terms: list[str]) -> bool:
@@ -462,7 +452,7 @@ async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosti
             )
         ],
     )
-    parsed = await _chat_parse_with_backoff(JobPostingList, request)
+    parsed = await _chat_parse_with_retry(JobPostingList, request)
     return [
         posting.model_copy(update={"source": posting.source or source})
         for posting in parsed.postings
@@ -510,7 +500,7 @@ async def score_listings(postings: list[JobPosting], params: JobSearchInput) -> 
             ],
         )
         try:
-            verdicts = await _chat_parse_with_backoff(ScoringVerdicts, request)
+            verdicts = await _chat_parse_with_retry(ScoringVerdicts, request)
         except Exception:
             continue
         for verdict in verdicts.verdicts:
