@@ -105,6 +105,10 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
   Ohne Credentials wird die Quelle im Digest unter „Fehlgeschlagene Quellen" mit einem Hinweis gemeldet, die Ausführung läuft weiter.
 - **`linkedin`, `indeed`, `stepstone`** – über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`), da diese Boards keine offenen APIs haben. Das Free Tier hat ein strenges **Web-Search-Ratenlimit** (Fehler 429): Schlägt eine Quelle fehl, erscheint sie im Digest unter **Fehlgeschlagene Quellen**, die übrigen Quellen laufen weiter. Wenn die Boards dauerhaft am Ratenlimit scheitern, decken `arbeitsagentur` + `adzuna` den deutschen Markt bereits breit ab; die Web-Quellen lassen sich mit `sources` auch gezielt abschalten, z. B. `"sources": ["arbeitsagentur", "adzuna"]`.
 
+### Wichtig: API-Budget (Fehler 402)
+
+Seit Ende November 2026 enthält der kostenlose Mistral-Plan **keinen API-Zugang** mehr (HTTP 402, Code 2314 `billing_no_api_budget_configured`). Ohne aktiviertes Billing funktionieren alle Chat-Aufrufe nicht – d. h. das Relevanz-Scoring und die Web-Board-Quellen (LinkedIn/Indeed/Stepstone) scheitern. Die Quellen `arbeitsagentur` und `adzuna` brauchen **keinen** Chat-Aufruf und laufen weiterhin; der Digest entsteht dann ohne Relevanz-Sortierung (Score 0). Für volles Funktionsumfang im Admin Panel → **Billing** Pay-as-you-go aktivieren – ein kompletter Lauf kostet typischerweise wenige Cent.
+
 ### Backoff bei HTTP 429
 
 Chat-Aufrufe (Extraktion der Websuche-Ergebnisse und Relevanz-Scoring) werden bei `429 Rate limit exceeded` (Code 1300) automatisch wiederholt – bis zu 7 Versuche mit wachsender Pause (10 s, 20 s, 40 s, danach max. 60 s). Enthält die Antwort einen `Retry-After`-Header, wird diese Wartezeit respektiert. Zwischen den Scoring-Chunks liegt zusätzlich ein fester Abstand von 5 Sekunden, damit die Requests-per-Minute-Limits des Free Tiers nicht geburstet werden. Scheitert ein Scoring-Chunk endgültig, bleiben dessen Anzeigen unbenotet (Score 0), die Ausführung läuft weiter.
