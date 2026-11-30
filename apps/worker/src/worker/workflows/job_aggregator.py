@@ -14,15 +14,14 @@ from pydantic import BaseModel, Field
 
 import mistralai.workflows as workflows
 from mistralai.workflows.plugins.mistralai import (
-    Agent,
     ChatAssistantWorkflowOutput,
     ChatCompletionRequest,
-    RemoteSession,
-    Runner,
+    ConversationRequest,
     TextOutput,
     UserMessage,
     chat_parse_to_model,
     get_mistral_client,
+    mistralai_start_conversation,
 )
 
 JOBSUCHE_BASE_URL = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc"
@@ -74,8 +73,9 @@ class ScoredPosting(JobPosting):
 
 class SourceStats(BaseModel):
     source: str
-    found: int
-    after_filter: int
+    found: int = 0
+    after_filter: int = 0
+    error: str = ""
 
 
 class JobSearchInput(BaseModel):
@@ -198,6 +198,10 @@ def render_digest(ranked: list[ScoredPosting], params: JobSearchInput, stats: li
         lines.append(f"**Ausgeschlossen:** {', '.join(params.excluded_terms)}")
     lines += ["", "| Quelle | gefunden | nach Filter |", "| --- | --- | --- |"]
     lines += [f"| {s.source} | {s.found} | {s.after_filter} |" for s in stats]
+    failed = [s for s in stats if s.error]
+    if failed:
+        lines += ["", "## Fehlgeschlagene Quellen", ""]
+        lines += [f"- **{s.source}**: {s.error}" for s in failed]
     lines += ["", f"## {len(ranked)} Treffer (nach Relevanz sortiert)", ""]
     if not ranked:
         lines.append("_Keine Treffer für diese Suchparameter._")
@@ -312,7 +316,7 @@ async def fetch_arbeitsagentur_jobs(params: JobSearchInput) -> list[JobPosting]:
 
 @workflows.activity(start_to_close_timeout=timedelta(seconds=240), retry_policy_max_attempts=2)
 async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosting]:
-    """Search one commercial job board through a web-search agent."""
+    """Search one commercial job board through an inline web-search conversation."""
     site = WEB_BOARDS.get(source)
     if site is None:
         return []
@@ -320,17 +324,6 @@ async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosti
     with workflows.workflow.unsafe.imports_passed_through():
         from mistralai.client.models import TextChunk, WebSearchTool
 
-    agent = Agent(
-        model="mistral-medium-latest",
-        name=f"job-scout-{source}",
-        description=f"Find current job postings on {site}",
-        instructions=(
-            "You scout job postings on German job boards. Use web search, open the "
-            "board's own job pages and only report postings you actually saw, each "
-            "with its real URL. Answer in German."
-        ),
-        tools=[WebSearchTool()],
-    )
     prompt = (
         f"Suche auf {site} nach aktuellen Stellenanzeigen."
         f" Suchbegriffe: {', '.join(params.keywords)}."
@@ -356,9 +349,20 @@ async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosti
         f" unbekannte Werte und \"source\": \"{source}\"."
     )
 
-    outputs = await Runner.run(agent=agent, inputs=prompt, session=RemoteSession())
+    conversation = await mistralai_start_conversation(
+        ConversationRequest(
+            model="mistral-medium-latest",
+            instructions=(
+                "You scout job postings on German job boards. Use web search, open the "
+                "board's own job pages and only report postings you actually saw, each "
+                "with its real URL. Answer in German."
+            ),
+            tools=[WebSearchTool()],
+            inputs=prompt,
+        )
+    )
     answer = "\n".join(
-        output.text for output in outputs if isinstance(output, TextChunk)
+        output.text for output in conversation.outputs if isinstance(output, TextChunk)
     )
     request = ChatCompletionRequest(
         model="mistral-small-latest",
@@ -459,19 +463,25 @@ class JobAggregator:
         all_postings: list[JobPosting] = []
         stats: list[SourceStats] = []
         for source in params.sources:
-            if source == "arbeitsagentur":
-                found = await fetch_arbeitsagentur_jobs(params)
-            else:
-                found = await search_job_board(source, params)
+            source_error = ""
+            try:
+                if source == "arbeitsagentur":
+                    found = await fetch_arbeitsagentur_jobs(params)
+                else:
+                    found = await search_job_board(source, params)
+            except (workflows.WorkflowError, workflows.ActivityError) as error:
+                found = []
+                source_error = f"{type(error).__name__}: {error}"
             filtered = filter_postings(found, params)
-            stats.append(SourceStats(source=source, found=len(found), after_filter=len(filtered)))
+            stats.append(
+                SourceStats(source=source, found=len(found), after_filter=len(filtered), error=source_error)
+            )
             all_postings.extend(filtered)
 
         unique = dedupe_postings(all_postings)
         scored = await score_listings(unique, params)
         ranked = sorted(scored, key=lambda p: (-p.match_score,))
         digest = render_digest(ranked, params, stats)
-
         publish = PublishResult()
         if params.library_id:
             stamp = workflows.workflow.now().strftime("%Y-%m-%d")

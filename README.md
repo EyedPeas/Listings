@@ -92,6 +92,10 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
 | `sources` | `list[str]` | `["arbeitsagentur", "linkedin", "indeed", "stepstone"]` | Welche Quellen abgefragt werden |
 | `library_id` | `str \| null` | `null` | ID einer Document Library; gesetzt = Digest wird als Markdown-Dokument dort abgelegt |
 
+## Hinweis zur Websuche (LinkedIn/Indeed/Stepstone)
+
+Die Web-Quellen laufen über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`) – es wird kein Agent-Objekt erstellt. Schlägt eine Quelle trotzdem fehl (z. B. weil die Organisation keine agentenbasierte Websuche erlaubt), bricht die Ausführung nicht ab: die Quelle erscheint im Digest unter **Fehlgeschlagene Quellen**, die Ergebnisse der übrigen Quellen (v. a. die Bundesagentur für Arbeit, die größte deutsche Stellendatenbank) kommen trotzdem an.
+
 ## Digest in einer Document Library
 
 Im Studio eine Library anlegen (oder die bestehende **Job Digests**, ID `01a22cf6-ded6-70a7-b9f6-deeb79d51dbf`) und ihre ID als `library_id` übergeben. Jede Ausführung legt dort `job-digest-<Ort>-<Datum>.md` ab.

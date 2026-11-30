@@ -117,15 +117,18 @@ async def test_workflow_aggregates_and_ranks(temporal_env, monkeypatch: pytest.M
             )
         return job_aggregator.JobPostingList(postings=[])
 
-    async def fake_runner_run(**_kwargs):
-        return []
+    class FakeOutput:
+        text = "keine Anzeigen gefunden"
 
-    fake_agent = type("Agent", (), {"__init__": lambda self, **kwargs: None})
+    class FakeConversation:
+        outputs = [FakeOutput()]
+
+    async def fake_start_conversation(_params):
+        return FakeConversation()
 
     monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
     monkeypatch.setattr(job_aggregator, "chat_parse_to_model", fake_chat_parse)
-    monkeypatch.setattr(job_aggregator, "Runner", type("Runner", (), {"run": staticmethod(fake_runner_run)}))
-    monkeypatch.setattr(job_aggregator, "Agent", fake_agent)
+    monkeypatch.setattr(job_aggregator, "mistralai_start_conversation", fake_start_conversation)
 
     params = JobSearchInput(
         keywords=["Python"],
@@ -155,8 +158,8 @@ async def test_workflow_aggregates_and_ranks(temporal_env, monkeypatch: pytest.M
 
     assert result["structuredContent"]["total_matches"] == 1
     assert result["structuredContent"]["sources"] == [
-        {"source": "arbeitsagentur", "found": 2, "after_filter": 1},
-        {"source": "linkedin", "found": 0, "after_filter": 0},
+        {"source": "arbeitsagentur", "found": 2, "after_filter": 1, "error": ""},
+        {"source": "linkedin", "found": 0, "after_filter": 0, "error": ""},
     ]
     digest = "\n".join(part["text"] for part in result["content"])
     assert "Senior Python Developer" in digest
