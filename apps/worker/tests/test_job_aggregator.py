@@ -21,6 +21,43 @@ from worker.workflows.job_aggregator import (
 )
 
 
+def test_adzuna_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_send(_client, _request, **_kwargs):
+        req = httpx.Request("GET", "https://api.adzuna.com/v1/api/jobs/de/search/1")
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Python Developer (m/w/d)",
+                        "description": "Remote-friendly Python role",
+                        "redirect_url": "https://example.com/job/1",
+                        "company": {"display_name": "Adzuna Tech"},
+                        "location": {"display_name": "München"},
+                        "salary_min": 60000,
+                        "salary_max": 75000,
+                        "contract_time": "full_time",
+                        "created": "2026-01-05T10:00:00Z",
+                    },
+                    {"title": ""},
+                ]
+            },
+            request=req,
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+
+    posting = asyncio.run(job_aggregator.fetch_adzuna_jobs(JobSearchInput(location="München")))[0]
+    assert posting.title == "Python Developer (m/w/d)"
+    assert posting.company == "Adzuna Tech"
+    assert posting.remote is True
+    assert posting.salary_min_eur == 60000
+    assert posting.contract_type == "Vollzeit"
+    assert posting.source == "adzuna"
+
+
 def _posting(**overrides) -> JobPosting:
     defaults = {"title": "Softwareentwickler", "company": "ACME", "source": "arbeitsagentur"}
     defaults.update(overrides)
@@ -117,25 +154,32 @@ async def test_workflow_aggregates_and_ranks(temporal_env, monkeypatch: pytest.M
             )
         return job_aggregator.JobPostingList(postings=[])
 
-    async def fake_runner_run(_agent, inputs, session=None):
-        return []
+    class FakeOutput:
+        text = "keine Anzeigen gefunden"
+
+    class FakeConversation:
+        outputs = [FakeOutput()]
+
+    async def fake_start_conversation(_params):
+        return FakeConversation()
 
     monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
     monkeypatch.setattr(job_aggregator, "chat_parse_to_model", fake_chat_parse)
-    monkeypatch.setattr(job_aggregator, "Runner", type("Runner", (), {"run": staticmethod(fake_runner_run)}))
+    monkeypatch.setattr(job_aggregator, "mistralai_start_conversation", fake_start_conversation)
 
     params = JobSearchInput(
         keywords=["Python"],
         location="Berlin",
         excluded_terms=["java"],
         remote_only=True,
-        sources=["arbeitsagentur"],
+        sources=["arbeitsagentur", "linkedin"],
     )
     async with create_test_worker(
         temporal_env,
         workflows=[job_aggregator.JobAggregator],
         activities=[
             job_aggregator.fetch_arbeitsagentur_jobs,
+            job_aggregator.fetch_adzuna_jobs,
             job_aggregator.search_job_board,
             job_aggregator.score_listings,
             job_aggregator.publish_digest_to_library,
@@ -151,9 +195,10 @@ async def test_workflow_aggregates_and_ranks(temporal_env, monkeypatch: pytest.M
         result = await asyncio.wait_for(handle.result(), timeout=25)
 
     assert result["structuredContent"]["total_matches"] == 1
-    assert result["structuredContent"]["sources"][0] == {
-        "source": "arbeitsagentur", "found": 2, "after_filter": 1
-    }
+    assert result["structuredContent"]["sources"] == [
+        {"source": "arbeitsagentur", "found": 2, "after_filter": 1, "error": ""},
+        {"source": "linkedin", "found": 0, "after_filter": 0, "error": ""},
+    ]
     digest = "\n".join(part["text"] for part in result["content"])
     assert "Senior Python Developer" in digest
     assert "Java Legacy Maintainer" not in digest

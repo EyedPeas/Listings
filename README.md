@@ -15,11 +15,26 @@ Ausführungen laufen, während dein lokaler Worker läuft – ideal für die On-
    bun install
    ```
 
-2. **API-Key hinterlegen**: Erstelle einen Key in der [Mistral Console](https://console.mistral.ai/api-keys/new) und trage ihn in die `.env` im Projektroot ein:
+2. **`.env` anlegen**: Die Datei ist gitignored und muss im Projektroot von Hand erstellt werden (fehlt sie, bricht der Worker mit `DEPLOYMENT_NAME is required` ab). Erstelle einen API-Key in der [Mistral Console](https://console.mistral.ai/api-keys/new) und trage ihn zusammen mit dem Rest ein:
 
    ```
+   DEPLOYMENT_NAME=deployment-job-listings-marc
+   WORKFLOWS_DEPLOYMENT_NAME=
+   WORKFLOWS_BASE_URL=
+   LOG_LEVEL=INFO
+   LOG_FORMAT=console
+   APP_NAME=job-listings
    MISTRAL_API_KEY=dein-key
+   MISTRAL_BASE_URL=https://api.mistral.ai
+   MISTRAL_SECRETS_ENABLED=true
+   TELEMETRY_ENABLED=true
+   TELEMETRY_ENDPOINT=https://api.mistral.ai/telemetry/v1/logs
+   TELEMETRY_SERVICE_NAME=job-listings
+   TELEMETRY_EXPORT_TIMEOUT_SECONDS=5.0
+   OTEL_METRICS_ENDPOINT=
    ```
+
+   `DEPLOYMENT_NAME` ist ein frei wählbarer, stabiler Name (hier: `deployment-job-listings-marc`) – nur ändern, wenn der Worker nicht läuft.
 
 3. **Mistral CLI anmelden** (einmalig, benötigt Browser):
 
@@ -74,8 +89,29 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
 | `excluded_terms` | `list[str]` | `[]` | Begriffe, die Titel, Firma oder Beschreibung ausschließen |
 | `exclude_temp_agencies` | `bool` | `true` | Zeitarbeitsfirmen und private Vermittler ausschließen |
 | `max_results_per_source` | `int` | `20` | Maximale Treffer pro Quelle |
-| `sources` | `list[str]` | `["arbeitsagentur", "linkedin", "indeed", "stepstone"]` | Welche Quellen abgefragt werden |
+| `sources` | `list[str]` | `["arbeitsagentur", "adzuna"]` | Welche Quellen abgefragt werden; `linkedin`, `indeed`, `stepstone` optional zuschaltbar |
 | `library_id` | `str \| null` | `null` | ID einer Document Library; gesetzt = Digest wird als Markdown-Dokument dort abgelegt |
+
+## Quellen
+
+- **`arbeitsagentur`** – offizielle Jobsuche-API der Bundesagentur für Arbeit, keine Registrierung nötig; größte deutsche Stellendatenbank mit vollständigen Beschreibungen.
+- **`adzuna`** – Adzuna-Aggregator-API (Free Tier: 250 Calls/Tag, bündelt deutsche Anzeigen vieler Boards). Einmalig kostenlos auf [developer.adzuna.com](https://developer.adzuna.com/) registrieren und die Credentials in die `.env` legen:
+
+  ```
+  ADZUNA_APP_ID=deine-app-id
+  ADZUNA_APP_KEY=dein-app-key
+  ```
+
+  Ohne Credentials wird die Quelle im Digest unter „Fehlgeschlagene Quellen" mit einem Hinweis gemeldet, die Ausführung läuft weiter.
+- **`linkedin`, `indeed`, `stepstone`** – standardmäßig **aus**, da sie keine offenen APIs haben und über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`) laufen; sie brauchen API-Billing und haben am Free Tier ein strenges **Web-Search-Ratenlimit** (Fehler 429). Schlägt eine Quelle fehl, erscheint sie im Digest unter **Fehlgeschlagene Quellen**, die übrigen Quellen laufen weiter. Zuschalten lassen sie sich per `sources`, z. B. `"sources": ["arbeitsagentur", "adzuna", "linkedin"]`.
+
+### Wichtig: API-Budget (Fehler 402)
+
+Seit Ende November 2026 enthält der kostenlose Mistral-Plan **keinen API-Zugang** mehr (HTTP 402, Code 2314 `billing_no_api_budget_configured`). Ohne aktiviertes Billing funktionieren alle Chat-Aufrufe nicht – d. h. das Relevanz-Scoring und die Web-Board-Quellen (LinkedIn/Indeed/Stepstone) scheitern. Die Quellen `arbeitsagentur` und `adzuna` brauchen **keinen** Chat-Aufruf und laufen weiterhin; der Digest entsteht dann ohne Relevanz-Sortierung (Score 0). Für volles Funktionsumfang im Admin Panel → **Billing** Pay-as-you-go aktivieren – ein kompletter Lauf kostet typischerweise wenige Cent.
+
+### Wiederholung bei HTTP 429
+
+Chat-Aufrufe (Extraktion der Websuche-Ergebnisse und Relevanz-Scoring) werden bei `429 Rate limit exceeded` (Code 1300) genau einmal wiederholt – nach einer kurzen festen Pause von 5 Sekunden. Scheitert der zweite Versuch, schlägt der Aufruf endgültig fehl: Beim Scoring bleiben dann dessen Anzeigen unbenotet (Score 0), die Ausführung läuft weiter; bei einer Quelle erscheint sie unter „Fehlgeschlagene Quellen“.
 
 ## Digest in einer Document Library
 
