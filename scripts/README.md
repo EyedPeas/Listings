@@ -44,7 +44,7 @@ Jeder Lauf schreibt den Digest als Markdown-Datei (`--output`, sonst `job-digest
 | `--exclude` | – | Begriffe, die Titel, Firma oder Beschreibung ausschließen |
 | `--include-temp-agencies` | aus | Zeitarbeit/Vermittler nicht ausschließen |
 | `--max-results` | `20` | Maximale Treffer pro Quelle |
-| `--sources` | alle vier | z. B. `--sources arbeitsagentur stepstone` |
+| `--sources` | `arbeitsagentur adzuna` | Gewünschte Quellen; optional zusätzlich `linkedin`, `indeed`, `stepstone` (brauchen API-Billing + Web-Search-Quota), z. B. `--sources arbeitsagentur stepstone` |
 | `--profile` | – | Profiltext für das Relevanz-Scoring |
 | `--library-id` | – | Document Library ID für den Upload |
 | `--output` | auto | Pfad der Markdown-Datei |
@@ -66,3 +66,5 @@ Bei Free-Tier-Konten stößt man schneller auf Limits der Mistral-API:
 ## Kosten
 
 Läuft auf dem Mistral-API-Key: Modellaufrufe (Websuche-Agent + Scoring) werden nach Token abgerechnet, die BA-API ist kostenlos. Ein Lauf mit den Standardwerten bleibt typischerweise im Cent-Bereich.
+
+**Achtung (seit Ende November 2026):** Der kostenlose Mistral-Plan enthält keinen API-Zugang mehr – Chat-Aufrufe antworten dann mit HTTP 402 (Code 2314 `billing_no_api_budget_configured`) und das Scoring wird übersprungen (Digest entsteht unsortiert). Im Admin Panel → **Billing** Pay-as-you-go aktivieren, um Scoring und die Websuche-Quellen zu nutzen; die Quellen `arbeitsagentur` und `adzuna` brauchen keinen Chat-Aufruf und laufen ohne Billing weiter.
