@@ -55,6 +55,14 @@ Jeder Lauf schreibt den Digest als Markdown-Datei (`--output`, sonst `job-digest
 - **Bundesagentur für Arbeit**: offizielle Jobsuche-API (`/pc/v6/jobs`), inkl. vollständiger Stellenbeschreibungen.
 - **LinkedIn, Indeed, Stepstone**: keine offenen APIs; abgefragt über einen Websuche-Agent (`mistral-medium-latest` mit `WebSearchTool`). Treffer dort sind darauf angewiesen, was die Websuche aktuell findet – URLs werden verifiziert zurückgegeben, aber die Abdeckung ist nicht garantiert.
 
+## Rate Limits
+
+Bei Free-Tier-Konten stößt man schneller auf Limits der Mistral-API:
+
+- **HTTP 429 beim Chat-Parsing**: Die Skript-Aufrufe zum Extrahieren und Bewerten wiederholen sich automatisch bei 429 (Rate limit exceeded) – bis zu 5 Versuche mit wachsender Pause (5 s, 10 s, 20 s, 45 s). Danach bricht der Aufruf ab; beim Scoring bleibt der betroffene Chunk unbenotet, der Lauf läuft weiter.
+- **429 `web_search rate limit reached`**: Kommt die Websuche selbst an ihr Limit, schlägt die jeweilige Quelle fehl und wird im Digest unter „Fehlgeschlagene Quellen" gemeldet – die anderen Quellen laufen normal weiter. Im Zweifel nur die zuverlässigen Quellen nutzen: `--sources arbeitsagentur`.
+- Zwischen mehreren Läufen ein paar Minuten Abstand halten, damit sich die Limits erhohlen.
+
 ## Kosten
 
 Läuft auf dem Mistral-API-Key: Modellaufrufe (Websuche-Agent + Scoring) werden nach Token abgerechnet, die BA-API ist kostenlos. Ein Lauf mit den Standardwerten bleibt typischerweise im Cent-Bereich.

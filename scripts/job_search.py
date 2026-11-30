@@ -238,23 +238,39 @@ async def search_job_board(mistral: Mistral, source: str, options: Options) -> l
     return await extract_postings(mistral, answer, source)
 
 
+async def _chat_parse_with_backoff(mistral: Mistral, model, messages) -> JobPostingList | ScoringVerdicts:
+    """Retry a chat-parse call on the API's 429 rate limit with growing waits."""
+    delay = 5.0
+    for attempt in range(5):
+        try:
+            return await mistral.chat.parse_async(
+                model="mistral-small-latest", messages=messages, response_format=model
+            )
+        except Exception as error:
+            raw = getattr(error, "raw_response", None)
+            rate_limited = (
+                getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
+            )
+            if not rate_limited or attempt == 4:
+                raise
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 45.0)
+
+
 async def extract_postings(mistral: Mistral, text: str, source: str) -> list[JobPosting]:
-    parsed = await mistral.chat.parse_async(
-        model="mistral-small-latest",
-        messages=[
-            {
-                "role": "user",
-                "content": (
-                    "Extrahiere aus dem folgenden Text alle Stellenanzeigen als JSON."
-                    ' Antworte nur mit {"postings": [...]}, Felder: title, company,'
-                    " location, source, url, description, remote (bool),"
-                    " salary_min_eur, salary_max_eur, contract_type, published_at."
-                    " Jahregehälter in EUR; unbekannte Werte null.\n\n" + text
-                ),
-            }
-        ],
-        response_format=JobPostingList,
-    )
+    messages = [
+        {
+            "role": "user",
+            "content": (
+                "Extrahiere aus dem folgenden Text alle Stellenanzeigen als JSON."
+                ' Antworte nur mit {"postings": [...]}, Felder: title, company,'
+                " location, source, url, description, remote (bool),"
+                " salary_min_eur, salary_max_eur, contract_type, published_at."
+                " Jahregehälter in EUR; unbekannte Werte null.\n\n" + text
+            ),
+        }
+    ]
+    parsed = await _chat_parse_with_backoff(mistral, JobPostingList, messages)
     return [p.model_copy(update={"source": p.source or source}) for p in parsed.postings]
 
 
@@ -271,25 +287,22 @@ async def score_listings(mistral: Mistral, postings: list[JobPosting], options: 
             for offset, p in enumerate(chunk)
         ]
         try:
-            parsed = await mistral.chat.parse_async(
-                model="mistral-small-latest",
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            "Bewerte für einen Softwareentwickler, wie gut jede Stellenanzeige passt.\n"
-                            f"Profil/Suchwörter: {profile}\n"
-                            f"Gewünschte Vertragsart: {options.contract_type or 'beliebig'}\n"
-                            f"Nur Homeoffice: {options.remote_only}\n\n"
-                            "Anzeigen:\n" + "\n\n".join(rendered) + "\n\n"
-                            "Antworte nur mit JSON: {\"verdicts\": [{\"index\": <int>,"
-                            " \"match_score\": <0-100>, \"match_reason\": \"<ein Satz, Deutsch>\"}]}"
-                            " für jeden Index."
-                        ),
-                    }
-                ],
-                response_format=ScoringVerdicts,
-            )
+            messages = [
+                {
+                    "role": "user",
+                    "content": (
+                        "Bewerte für einen Softwareentwickler, wie gut jede Stellenanzeige passt.\n"
+                        f"Profil/Suchwörter: {profile}\n"
+                        f"Gewünschte Vertragsart: {options.contract_type or 'beliebig'}\n"
+                        f"Nur Homeoffice: {options.remote_only}\n\n"
+                        "Anzeigen:\n" + "\n\n".join(rendered) + "\n\n"
+                        "Antworte nur mit JSON: {\"verdicts\": [{\"index\": <int>,"
+                        " \"match_score\": <0-100>, \"match_reason\": \"<ein Satz, Deutsch>\"}]}"
+                        " für jeden Index."
+                    ),
+                }
+            ]
+            parsed = await _chat_parse_with_backoff(mistral, ScoringVerdicts, messages)
         except Exception as error:
             print(f"Scoring übersprungen ({type(error).__name__}: {error})", file=sys.stderr)
             continue
