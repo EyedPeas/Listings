@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 import mistralai.workflows as workflows
 from mistralai.workflows.plugins.mistralai import (
+    Agent,
     ChatAssistantWorkflowOutput,
     ChatCompletionRequest,
     RemoteSession,
