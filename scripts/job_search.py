@@ -240,8 +240,9 @@ async def search_job_board(mistral: Mistral, source: str, options: Options) -> l
 
 async def _chat_parse_with_backoff(mistral: Mistral, model, messages) -> JobPostingList | ScoringVerdicts:
     """Retry a chat-parse call on the API's 429 rate limit with growing waits."""
-    delay = 5.0
-    for attempt in range(5):
+    max_attempts = 7
+    delay = 10.0
+    for attempt in range(max_attempts):
         try:
             return await mistral.chat.parse_async(
                 model="mistral-small-latest", messages=messages, response_format=model
@@ -251,10 +252,17 @@ async def _chat_parse_with_backoff(mistral: Mistral, model, messages) -> JobPost
             rate_limited = (
                 getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
             )
-            if not rate_limited or attempt == 4:
+            if not rate_limited or attempt == max_attempts - 1:
                 raise
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 45.0)
+            wait = delay
+            headers = getattr(raw, "headers", None)
+            if headers is not None:
+                try:
+                    wait = max(wait, float(headers.get("retry-after", 0)))
+                except (TypeError, ValueError):
+                    pass
+            await asyncio.sleep(wait)
+            delay = min(delay * 2, 60.0)
 
 
 async def extract_postings(mistral: Mistral, text: str, source: str) -> list[JobPosting]:
@@ -310,6 +318,8 @@ async def score_listings(mistral: Mistral, postings: list[JobPosting], options: 
             if 0 <= verdict.index < len(chunk):
                 chunk[verdict.index].match_score = verdict.match_score
                 chunk[verdict.index].match_reason = verdict.match_reason
+        if start + chunk_size < len(scored):
+            await asyncio.sleep(5)
     return sorted(scored, key=lambda p: -p.match_score)
 
 
