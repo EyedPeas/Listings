@@ -126,8 +126,9 @@ async def _chat_parse_with_backoff(model_class, request):
     with workflows.workflow.unsafe.imports_passed_through():
         import asyncio
 
-    delay = 5.0
-    for attempt in range(5):
+    max_attempts = 7
+    delay = 10.0
+    for attempt in range(max_attempts):
         try:
             return await chat_parse_to_model(model_class, request)
         except Exception as error:
@@ -135,10 +136,17 @@ async def _chat_parse_with_backoff(model_class, request):
             rate_limited = (
                 getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
             )
-            if not rate_limited or attempt == 4:
+            if not rate_limited or attempt == max_attempts - 1:
                 raise
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 45.0)
+            wait = delay
+            headers = getattr(raw, "headers", None)
+            if headers is not None:
+                try:
+                    wait = max(wait, float(headers.get("retry-after", 0)))
+                except (TypeError, ValueError):
+                    pass
+            await asyncio.sleep(wait)
+            delay = min(delay * 2, 60.0)
 
 
 def _is_excluded(posting: JobPosting, excluded_terms: list[str]) -> bool:
@@ -253,7 +261,7 @@ def render_digest(ranked: list[ScoredPosting], params: JobSearchInput, stats: li
     return "\n".join(lines)
 
 
-@workflows.activity(start_to_close_timeout=timedelta(seconds=60), retry_policy_max_attempts=3)
+@workflows.activity(start_to_close_timeout=timedelta(seconds=300), retry_policy_max_attempts=3)
 async def fetch_arbeitsagentur_jobs(params: JobSearchInput) -> list[JobPosting]:
     """Query the Bundesagentur für Arbeit Jobsuche API and normalize the results."""
     import base64
@@ -390,7 +398,7 @@ async def fetch_adzuna_jobs(params: JobSearchInput) -> list[JobPosting]:
     return [map_job(item) for item in items if item.get("title")]
 
 
-@workflows.activity(start_to_close_timeout=timedelta(seconds=420), retry_policy_max_attempts=2)
+@workflows.activity(start_to_close_timeout=timedelta(seconds=600), retry_policy_max_attempts=2)
 async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosting]:
     """Search one commercial job board through an inline web-search conversation."""
     site = WEB_BOARDS.get(source)
@@ -461,9 +469,12 @@ async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosti
     ]
 
 
-@workflows.activity(start_to_close_timeout=timedelta(seconds=600), retry_policy_max_attempts=2)
+@workflows.activity(start_to_close_timeout=timedelta(seconds=900), retry_policy_max_attempts=2)
 async def score_listings(postings: list[JobPosting], params: JobSearchInput) -> list[ScoredPosting]:
     """Score each posting against the keywords and the candidate profile."""
+    with workflows.workflow.unsafe.imports_passed_through():
+        import asyncio
+
     if not postings:
         return []
     profile = (
@@ -511,6 +522,8 @@ async def score_listings(postings: list[JobPosting], params: JobSearchInput) -> 
                         match_reason=verdict.match_reason,
                     )
                 )
+        if start + chunk_size < len(postings):
+            await asyncio.sleep(5)
     return scored
 
 

@@ -107,7 +107,7 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
 
 ### Backoff bei HTTP 429
 
-Chat-Aufrufe (Extraktion der Websuche-Ergebnisse und Relevanz-Scoring) werden bei `429 Rate limit exceeded` (Code 1300) automatisch wiederholt – bis zu 5 Versuche mit wachsender Pause (5 s, 10 s, 20 s, 45 s). Scheitert ein Scoring-Chunk endgültig, bleiben dessen Anzeigen unbenotet (Score 0), die Ausführung läuft weiter.
+Chat-Aufrufe (Extraktion der Websuche-Ergebnisse und Relevanz-Scoring) werden bei `429 Rate limit exceeded` (Code 1300) automatisch wiederholt – bis zu 7 Versuche mit wachsender Pause (10 s, 20 s, 40 s, danach max. 60 s). Enthält die Antwort einen `Retry-After`-Header, wird diese Wartezeit respektiert. Zwischen den Scoring-Chunks liegt zusätzlich ein fester Abstand von 5 Sekunden, damit die Requests-per-Minute-Limits des Free Tiers nicht geburstet werden. Scheitert ein Scoring-Chunk endgültig, bleiben dessen Anzeigen unbenotet (Score 0), die Ausführung läuft weiter.
 
 ## Digest in einer Document Library
 
