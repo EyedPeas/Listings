@@ -59,7 +59,7 @@ Jeder Lauf schreibt den Digest als Markdown-Datei (`--output`, sonst `job-digest
 
 Bei Free-Tier-Konten stößt man schneller auf Limits der Mistral-API:
 
-- **HTTP 429 beim Chat-Parsing**: Die Skript-Aufrufe zum Extrahieren und Bewerten wiederholen sich automatisch bei 429 (Rate limit exceeded) – bis zu 7 Versuche mit wachsender Pause (10 s, 20 s, 40 s, danach max. 60 s). Enthält die Antwort einen `Retry-After`-Header, wird diese Wartezeit respektiert. Zwischen den Scoring-Chunks liegt zusätzlich ein fester Abstand von 5 Sekunden. Danach bricht der Aufruf ab; beim Scoring bleibt der betroffene Chunk unbenotet, der Lauf läuft weiter.
+- **HTTP 429 beim Chat-Parsing**: Die Skript-Aufrufe zum Extrahieren und Bewerten werden bei 429 (Rate limit exceeded) genau einmal wiederholt – nach einer kurzen festen Pause von 5 Sekunden. Scheitert der zweite Versuch, bricht der Aufruf ab; beim Scoring bleibt der betroffene Chunk unbenotet, der Lauf läuft weiter. Zwischen den Scoring-Chunks liegt ein fester Abstand von 5 Sekunden.
 - **429 `web_search rate limit reached`**: Kommt die Websuche selbst an ihr Limit, schlägt die jeweilige Quelle fehl und wird im Digest unter „Fehlgeschlagene Quellen" gemeldet – die anderen Quellen laufen normal weiter. Im Zweifel nur die zuverlässigen Quellen nutzen: `--sources arbeitsagentur`.
 - Zwischen mehreren Läufen ein paar Minuten Abstand halten, damit sich die Limits erhohlen.
 
