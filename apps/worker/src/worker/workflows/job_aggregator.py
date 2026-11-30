@@ -121,6 +121,26 @@ class JobSearchResult(BaseModel):
     publish: PublishResult
 
 
+async def _chat_parse_with_backoff(model_class, request):
+    """Retry a chat-parse call on the API's 429 rate limit with growing waits."""
+    with workflows.workflow.unsafe.imports_passed_through():
+        import asyncio
+
+    delay = 5.0
+    for attempt in range(5):
+        try:
+            return await chat_parse_to_model(model_class, request)
+        except Exception as error:
+            raw = getattr(error, "raw_response", None)
+            rate_limited = (
+                getattr(raw, "status_code", None) == 429 or "Status 429" in str(error)
+            )
+            if not rate_limited or attempt == 4:
+                raise
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 45.0)
+
+
 def _is_excluded(posting: JobPosting, excluded_terms: list[str]) -> bool:
     haystack = f"{posting.title} {posting.company} {posting.description}".lower()
     return any(term.lower() in haystack for term in excluded_terms)
@@ -370,7 +390,7 @@ async def fetch_adzuna_jobs(params: JobSearchInput) -> list[JobPosting]:
     return [map_job(item) for item in items if item.get("title")]
 
 
-@workflows.activity(start_to_close_timeout=timedelta(seconds=240), retry_policy_max_attempts=2)
+@workflows.activity(start_to_close_timeout=timedelta(seconds=420), retry_policy_max_attempts=2)
 async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosting]:
     """Search one commercial job board through an inline web-search conversation."""
     site = WEB_BOARDS.get(source)
@@ -434,14 +454,14 @@ async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosti
             )
         ],
     )
-    parsed = await chat_parse_to_model(JobPostingList, request)
+    parsed = await _chat_parse_with_backoff(JobPostingList, request)
     return [
         posting.model_copy(update={"source": posting.source or source})
         for posting in parsed.postings
     ]
 
 
-@workflows.activity(start_to_close_timeout=timedelta(seconds=120), retry_policy_max_attempts=2)
+@workflows.activity(start_to_close_timeout=timedelta(seconds=600), retry_policy_max_attempts=2)
 async def score_listings(postings: list[JobPosting], params: JobSearchInput) -> list[ScoredPosting]:
     """Score each posting against the keywords and the candidate profile."""
     if not postings:
@@ -478,7 +498,10 @@ async def score_listings(postings: list[JobPosting], params: JobSearchInput) -> 
                 )
             ],
         )
-        verdicts = await chat_parse_to_model(ScoringVerdicts, request)
+        try:
+            verdicts = await _chat_parse_with_backoff(ScoringVerdicts, request)
+        except Exception:
+            continue
         for verdict in verdicts.verdicts:
             if 0 <= verdict.index < len(chunk):
                 scored.append(
