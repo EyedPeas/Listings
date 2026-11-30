@@ -21,6 +21,43 @@ from worker.workflows.job_aggregator import (
 )
 
 
+def test_adzuna_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_send(_client, _request, **_kwargs):
+        req = httpx.Request("GET", "https://api.adzuna.com/v1/api/jobs/de/search/1")
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Python Developer (m/w/d)",
+                        "description": "Remote-friendly Python role",
+                        "redirect_url": "https://example.com/job/1",
+                        "company": {"display_name": "Adzuna Tech"},
+                        "location": {"display_name": "München"},
+                        "salary_min": 60000,
+                        "salary_max": 75000,
+                        "contract_time": "full_time",
+                        "created": "2026-01-05T10:00:00Z",
+                    },
+                    {"title": ""},
+                ]
+            },
+            request=req,
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake_send)
+    monkeypatch.setenv("ADZUNA_APP_ID", "id")
+    monkeypatch.setenv("ADZUNA_APP_KEY", "key")
+
+    posting = asyncio.run(job_aggregator.fetch_adzuna_jobs(JobSearchInput(location="München")))[0]
+    assert posting.title == "Python Developer (m/w/d)"
+    assert posting.company == "Adzuna Tech"
+    assert posting.remote is True
+    assert posting.salary_min_eur == 60000
+    assert posting.contract_type == "Vollzeit"
+    assert posting.source == "adzuna"
+
+
 def _posting(**overrides) -> JobPosting:
     defaults = {"title": "Softwareentwickler", "company": "ACME", "source": "arbeitsagentur"}
     defaults.update(overrides)
@@ -142,6 +179,7 @@ async def test_workflow_aggregates_and_ranks(temporal_env, monkeypatch: pytest.M
         workflows=[job_aggregator.JobAggregator],
         activities=[
             job_aggregator.fetch_arbeitsagentur_jobs,
+            job_aggregator.fetch_adzuna_jobs,
             job_aggregator.search_job_board,
             job_aggregator.score_listings,
             job_aggregator.publish_digest_to_library,

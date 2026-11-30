@@ -34,6 +34,8 @@ WEB_BOARDS: dict[str, str] = {
     "stepstone": "www.stepstone.de",
 }
 
+ADZUNA_BASE_URL = "https://api.adzuna.com/v1/api/jobs/de/search"
+
 DEFAULT_KEYWORDS = ["Softwareentwickler", "Software Developer"]
 DEFAULT_SOURCES = ["arbeitsagentur", "linkedin", "indeed", "stepstone"]
 
@@ -90,7 +92,9 @@ class JobSearchInput(BaseModel):
     excluded_terms: list[str] = Field(default_factory=list)
     exclude_temp_agencies: bool = True
     max_results_per_source: int = 20
-    sources: list[str] = Field(default_factory=lambda: list(DEFAULT_SOURCES))
+    sources: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_SOURCES) + ["adzuna"]
+    )
     library_id: str | None = None
 
 
@@ -314,6 +318,58 @@ async def fetch_arbeitsagentur_jobs(params: JobSearchInput) -> list[JobPosting]:
     return postings
 
 
+@workflows.activity(start_to_close_timeout=timedelta(seconds=60), retry_policy_max_attempts=3)
+async def fetch_adzuna_jobs(params: JobSearchInput) -> list[JobPosting]:
+    """Query the Adzuna aggregator API (free tier covers many German boards)."""
+    import os
+
+    with workflows.workflow.unsafe.imports_passed_through():
+        import httpx
+
+    app_id = os.environ.get("ADZUNA_APP_ID", "")
+    app_key = os.environ.get("ADZUNA_APP_KEY", "")
+    if not app_id or not app_key:
+        raise workflows.WorkflowError(
+            "ADZUNA_APP_ID/ADZUNA_APP_KEY sind nicht gesetzt - Adzuna-Quelle "
+            "übersprungen (Kostenlose Registrierung: developer.adzuna.com).",
+            non_retryable=True,
+        )
+
+    def map_job(item: dict) -> JobPosting:
+        text = f"{item.get('title', '')} {item.get('description', '')}".lower()
+        contract = {"full_time": "Vollzeit", "part_time": "Teilzeit"}.get(
+            item.get("contract_time") or "", ""
+        )
+        return JobPosting(
+            title=item.get("title") or "",
+            company=(item.get("company") or {}).get("display_name") or "",
+            location=(item.get("location") or {}).get("display_name") or params.location,
+            source="adzuna",
+            url=item.get("redirect_url") or "",
+            description=item.get("description") or "",
+            remote="remote" in text or "homeoffice" in text or "home office" in text,
+            salary_min_eur=item.get("salary_min"),
+            salary_max_eur=item.get("salary_max"),
+            contract_type=contract,
+            published_at=(item.get("created") or "")[:10],
+        )
+
+    query: dict[str, str | int] = {
+        "app_id": app_id,
+        "app_key": app_key,
+        "what": " ".join(params.keywords),
+        "where": params.location,
+        "results_per_page": min(params.max_results_per_source, 50),
+        "max_days_old": max(params.published_since_days, 1),
+        "content-type": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(f"{ADZUNA_BASE_URL}/1", params=query)
+        response.raise_for_status()
+        items = response.json().get("results", [])
+    return [map_job(item) for item in items if item.get("title")]
+
+
 @workflows.activity(start_to_close_timeout=timedelta(seconds=240), retry_policy_max_attempts=2)
 async def search_job_board(source: str, params: JobSearchInput) -> list[JobPosting]:
     """Search one commercial job board through an inline web-search conversation."""
@@ -467,6 +523,8 @@ class JobAggregator:
             try:
                 if source == "arbeitsagentur":
                     found = await fetch_arbeitsagentur_jobs(params)
+                elif source == "adzuna":
+                    found = await fetch_adzuna_jobs(params)
                 else:
                     found = await search_job_board(source, params)
             except (workflows.WorkflowError, workflows.ActivityError) as error:

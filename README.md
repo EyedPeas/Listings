@@ -89,12 +89,23 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
 | `excluded_terms` | `list[str]` | `[]` | Begriffe, die Titel, Firma oder Beschreibung ausschließen |
 | `exclude_temp_agencies` | `bool` | `true` | Zeitarbeitsfirmen und private Vermittler ausschließen |
 | `max_results_per_source` | `int` | `20` | Maximale Treffer pro Quelle |
-| `sources` | `list[str]` | `["arbeitsagentur", "linkedin", "indeed", "stepstone"]` | Welche Quellen abgefragt werden |
+| `sources` | `list[str]` | `["arbeitsagentur", "linkedin", "indeed", "stepstone", "adzuna"]` | Welche Quellen abgefragt werden |
 | `library_id` | `str \| null` | `null` | ID einer Document Library; gesetzt = Digest wird als Markdown-Dokument dort abgelegt |
 
-## Hinweis zur Websuche (LinkedIn/Indeed/Stepstone)
+## Quellen
 
-Die Web-Quellen laufen über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`) – es wird kein Agent-Objekt erstellt. Schlägt eine Quelle trotzdem fehl (z. B. weil die Organisation keine agentenbasierte Websuche erlaubt), bricht die Ausführung nicht ab: die Quelle erscheint im Digest unter **Fehlgeschlagene Quellen**, die Ergebnisse der übrigen Quellen (v. a. die Bundesagentur für Arbeit, die größte deutsche Stellendatenbank) kommen trotzdem an.
+- **`arbeitsagentur`** – offizielle Jobsuche-API der Bundesagentur für Arbeit, keine Registrierung nötig; größte deutsche Stellendatenbank mit vollständigen Beschreibungen.
+- **`adzuna`** – Adzuna-Aggregator-API (Free Tier: 250 Calls/Tag, bündelt deutsche Anzeigen vieler Boards). Einmalig kostenlos auf [developer.adzuna.com](https://developer.adzuna.com/) registrieren und die Credentials in die `.env` legen:
+
+  ```
+  ADZUNA_APP_ID=deine-app-id
+  ADZUNA_APP_KEY=dein-app-key
+  ```
+
+  Ohne Credentials wird die Quelle im Digest unter „Fehlgeschlagene Quellen" mit einem Hinweis gemeldet, die Ausführung läuft weiter.
+- **`linkedin`, `indeed`, `stepstone`** – über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`), da diese Boards keine offenen APIs haben. Das Free Tier hat ein strenges **Web-Search-Ratenlimit** (Fehler 429): Schlägt eine Quelle fehl, erscheint sie im Digest unter **Fehlgeschlagene Quellen**, die übrigen Quellen laufen weiter. Wenn die Boards dauerhaft am Ratenlimit scheitern, decken `arbeitsagentur` + `adzuna` den deutschen Markt bereits breit ab; die Web-Quellen lassen sich mit `sources` auch gezielt abschalten, z. B. `"sources": ["arbeitsagentur", "adzuna"]`.
+
+## Digest in einer Document Library
 
 ## Digest in einer Document Library
 
