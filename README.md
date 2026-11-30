@@ -105,7 +105,9 @@ Das Ergebnis enthält den kompletten Digest als Markdown (`result.content[0].tex
   Ohne Credentials wird die Quelle im Digest unter „Fehlgeschlagene Quellen" mit einem Hinweis gemeldet, die Ausführung läuft weiter.
 - **`linkedin`, `indeed`, `stepstone`** – über eine Konversation mit dem eingebauten Web-Search-Tool (`mistral-medium-latest`), da diese Boards keine offenen APIs haben. Das Free Tier hat ein strenges **Web-Search-Ratenlimit** (Fehler 429): Schlägt eine Quelle fehl, erscheint sie im Digest unter **Fehlgeschlagene Quellen**, die übrigen Quellen laufen weiter. Wenn die Boards dauerhaft am Ratenlimit scheitern, decken `arbeitsagentur` + `adzuna` den deutschen Markt bereits breit ab; die Web-Quellen lassen sich mit `sources` auch gezielt abschalten, z. B. `"sources": ["arbeitsagentur", "adzuna"]`.
 
-## Digest in einer Document Library
+### Backoff bei HTTP 429
+
+Chat-Aufrufe (Extraktion der Websuche-Ergebnisse und Relevanz-Scoring) werden bei `429 Rate limit exceeded` (Code 1300) automatisch wiederholt – bis zu 5 Versuche mit wachsender Pause (5 s, 10 s, 20 s, 45 s). Scheitert ein Scoring-Chunk endgültig, bleiben dessen Anzeigen unbenotet (Score 0), die Ausführung läuft weiter.
 
 ## Digest in einer Document Library
 
